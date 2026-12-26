@@ -2,31 +2,82 @@
 import Ambient from './Ambient'
 import {useState,useRef,useEffect} from 'react'
 import localIndex from './album-index.json'
-import {Coffee, MapPin, TreePine, CalendarDays, Camera, UsersRound, HeartPulse, School, MoonStar, Mountain, Shirt, Globe2, PartyPopper, MessagesSquare, Leaf, BookOpen, Tent, Download, Play,FolderOpen, ChevronLeft, ChevronRight, Image as ImageIcon, Images, Film, Maximize2, Shuffle, RefreshCw, ArrowDownWideNarrow} from 'lucide-react'
-import {photos,driveId,folders,subalbums,videos,journal} from './data'
+import {Coffee, MapPin, TreePine, CalendarDays, Camera, UsersRound, HeartPulse, School, MoonStar, Mountain, Shirt, Globe2, PartyPopper, MessagesSquare, Leaf, BookOpen, Tent, Download, Play, VolumeX, FolderOpen, ChevronLeft, ChevronRight, Image as ImageIcon, Images, Film, Maximize2, Shuffle, RefreshCw, ArrowDownWideNarrow} from 'lucide-react'
+import {selectMedia, poskoId} from './galeriPilihan'
+import {driveId,folders,subalbums,videos,journal} from './data'
 import Modal from './Modal'
 import Title from './Title'
 const drive='https://drive.google.com/'
 const folderUrl=id=>drive+'drive/folders/'+id
 const fileUrl=id=>drive+'file/d/'+id+'/view'
 const root={name:'Semua album',id:driveId}
-const tabs=[['Foto pilihan',Images],['Album Drive',FolderOpen],['Jurnal 35 Hari',Film]]
+const tabs=[['Galeri Pilihan',Images],['Galeri',FolderOpen],['Jurnal 35 Hari',Film]]
 
-// Keep the selection stable while changing tabs. Avoid repeating the last cover.
-function drawPhotos(previous){
- const pool=photos.slice()
- let old=previous?.[0]
- try{old=old||JSON.parse(sessionStorage.getItem('kayumas-cover'))}catch{}
- for(let i=pool.length-1;i>0;i--){
-   const j=Math.floor(Math.random()*(i+1))
-   ;[pool[i],pool[j]]=[pool[j],pool[i]]
- }
- const lead=pool.findIndex(p=>p.name!==old?.name&&p.id&&p.name!=='Satu lingkaran, banyak langkah')
- const first=pool.splice(Math.max(0,lead),1)[0]
- const wide=pool.findIndex(p=>p.src||/balai desa|halaman sekolah|di sekolah/i.test(p.name))
- const next=[first,...pool.splice(wide,1),...pool.slice(0,10)]
- try{sessionStorage.setItem('kayumas-cover',JSON.stringify(first))}catch{}
- return next
+const sessionKey = 'kayumas:galeri-pilihan:v1'
+function draw(pool, current) {
+  let lastIds = current?.map(f => f.id)
+  if (!lastIds) {
+    try { lastIds = JSON.parse(sessionStorage.getItem(sessionKey)) } catch {}
+  }
+  const items = selectMedia(pool, Array.isArray(lastIds) ? lastIds : [])
+  if (items.length) {
+    try { sessionStorage.setItem(sessionKey, JSON.stringify(items.map(f => f.id))) } catch {}
+  }
+  return items
+}
+
+// Wait until the gallery is near the screen. Reuse its metadata on tab changes and reshuffles.
+function useFeatured(section) {
+  const pool = useRef(null)
+  const [items, setItems] = useState([])
+  const [status, setStatus] = useState('waiting')
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    let stopped = false, timeout, observer
+    const controller = new AbortController()
+    async function load() {
+      observer?.disconnect()
+      timeout = setTimeout(() => controller.abort(), 22000)
+      try {
+        const response = await fetch('/api/album?pilihan=1' + (attempt ? '&refresh=1' : ''), {
+          signal: controller.signal, cache: 'no-store'
+        })
+        if (!response.ok) throw Error('Album tidak tersedia')
+        const next = await response.json()
+        if (stopped) return
+        if (!Array.isArray(next.photos) || !Array.isArray(next.videos)) throw Error('Daftar tidak valid')
+        pool.current = next
+        const selection = draw(next)
+        setItems(selection)
+        setStatus(selection.length ? 'ready' : 'empty')
+      } catch {
+        if (!stopped) setStatus('error')
+      } finally {
+        clearTimeout(timeout)
+      }
+    }
+    if (attempt || !window.IntersectionObserver) load()
+    else {
+      observer = new IntersectionObserver(entries => {
+        if (entries.some(entry => entry.isIntersecting)) load()
+      }, {rootMargin:'800px 0px'})
+      observer.observe(section.current)
+    }
+    return () => {
+      stopped = true
+      observer?.disconnect()
+      clearTimeout(timeout)
+      controller.abort()
+    }
+  }, [section, attempt])
+  function shuffle() {
+    if (status === 'ready') setItems(draw(pool.current, items))
+    else if (status !== 'waiting') {
+      setStatus('waiting')
+      setAttempt(n => n + 1)
+    }
+  }
+  return {items, status, shuffle}
 }
 
 function Photo({file,large=false}){
@@ -36,33 +87,141 @@ function Photo({file,large=false}){
  if(tries>1||file.kind==='video'&&large)return large?<iframe className="drive-item" src={drive+'file/d/'+file.id+'/preview'} title={file.name} allowFullScreen/>:<span className="failed"><ImageIcon/>{file.name}</span>
  return <img style={{objectPosition:file.position}} referrerPolicy="no-referrer" loading={large?'eager':'lazy'} src={tries===0?'https://lh3.googleusercontent.com/d/'+file.id+'=w'+w:drive+'thumbnail?id='+file.id+'&sz=w'+w} alt={file.name} onError={()=>retry(n=>n+1)}/>
 }
-function Lightbox({list,initial,close}){
+const videoUrl = file => '/api/album?video=' + encodeURIComponent(file.id)
+const previewQuery = '(min-width: 761px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)'
+
+// A phone gets only the poster. Never assign a video URL just to check eligibility.
+function FeaturedClip({file, paused}) {
+ const tile = useRef(null)
+ const [visible, show] = useState(false)
+ const [failed, fail] = useState(false)
+ useEffect(() => {
+   if (failed || !window.IntersectionObserver || navigator.userAgentData?.mobile) return
+   const screen = window.matchMedia(previewQuery)
+   const connection = navigator.connection
+   let inView = false, timer
+   function update() {
+     clearTimeout(timer)
+     if (!inView || !screen.matches || document.hidden || connection?.saveData ||
+         ['slow-2g','2g'].includes(connection?.effectiveType)) show(false)
+     else timer = setTimeout(() => show(true), 220)
+   }
+   const observer = new IntersectionObserver(entries => {
+     const last = entries[entries.length-1]
+     inView = last.isIntersecting && last.intersectionRatio >= .35
+     update()
+   }, {threshold: [0, .35]})
+   observer.observe(tile.current)
+   screen.addEventListener('change', update)
+   connection?.addEventListener?.('change', update)
+   document.addEventListener('visibilitychange', update)
+   return () => {
+     clearTimeout(timer)
+     observer.disconnect()
+     screen.removeEventListener('change', update)
+     connection?.removeEventListener?.('change', update)
+     document.removeEventListener('visibilitychange', update)
+   }
+ }, [failed])
+ return <span ref={tile} style={{position:'absolute',inset:0}} aria-hidden="true">
+   <Photo file={file}/>
+   {visible && !paused && !failed && <MutedPreview file={file} fail={fail}/>}
+ </span>
+}
+
+function MutedPreview({file, fail}) {
+ const ref = useRef(null)
+ const [playing, setPlaying] = useState(false)
+ useEffect(() => {
+   const clip = ref.current
+   let disposed = false
+   const stop = () => { if (!disposed) fail(true) }
+   const timer = setTimeout(stop, 10000)
+   const started = () => { clearTimeout(timer); setPlaying(true) }
+   clip.addEventListener('playing', started)
+   clip.addEventListener('error', stop)
+   clip.defaultMuted = true
+   clip.muted = true
+   clip.src = videoUrl(file)
+   clip.play().catch(stop)
+   return () => {
+     disposed = true
+     clearTimeout(timer)
+     clip.removeEventListener('playing', started)
+     clip.removeEventListener('error', stop)
+     clip.pause()
+     clip.removeAttribute('src')
+     clip.load()
+   }
+ }, [file.id, fail])
+ return <>
+   <video ref={ref} muted loop playsInline disablePictureInPicture disableRemotePlayback
+     preload="metadata" tabIndex={-1}
+     onTimeUpdate={e=>{const clip=e.currentTarget;if(clip.currentTime>=4)clip.currentTime=0}}
+     style={{position:'absolute',inset:0,width:'100%',height:'100%',objectFit:'cover',
+       pointerEvents:'none',opacity:playing?1:0,transition:'opacity .24s'}}/>
+   {playing && <span style={{position:'absolute',top:10,left:10,display:'grid',placeItems:'center',
+     background:'#230703b8',color:'#fff3db',width:30,height:30,borderRadius:'50%'}}><VolumeX size={16}/></span>}
+ </>
+}
+
+function FeaturedPlayer({file, start}) {
+ const [fallback, setFallback] = useState(false)
+ const player = useRef(null)
+ useEffect(() => {
+   if (fallback) return
+   const el = player.current
+   const timer = setTimeout(() => {
+     if (!el.readyState) setFallback(true)
+   }, 15000)
+   return () => {
+     clearTimeout(timer)
+     el.pause()
+   }
+ }, [fallback])
+ if (fallback) return <Photo file={file} large/>
+ return <video ref={player} className="drive-item" aria-label={file.name} controls playsInline
+   autoPlay={start} preload="metadata" src={videoUrl(file)}
+   poster={'https://lh3.googleusercontent.com/d/'+file.id+'=w1000'}
+   onError={()=>setFallback(true)}/>
+}
+
+function Lightbox({list,initial,close,onVideo}){
  const [n,set]=useState(initial),f=list[n],touch=useRef(null)
- function next(delta){set(old=>(old+delta+list.length)%list.length)}
+ const [direct,setDirect]=useState(true)
  useEffect(()=>{
-   const key=e=>{if(e.key==='ArrowRight')next(1);if(e.key==='ArrowLeft')next(-1)}
+   if(f.kind!=='video'||!onVideo)return
+   onVideo(true)
+   return ()=>onVideo(false)
+ },[f.kind,onVideo])
+ function next(delta){setDirect(false);set(old=>(old+delta+list.length)%list.length)}
+ useEffect(()=>{
+   const key=e=>{if(e.target.tagName==='VIDEO')return;if(e.key==='ArrowRight')next(1);if(e.key==='ArrowLeft')next(-1)}
    document.addEventListener('keydown',key);return()=>document.removeEventListener('keydown',key)
  },[list.length])
  return <Modal kind="viewer" title={f.name} close={close}>
   <div className="full-photo" onTouchStart={e=>{touch.current=e.touches[0].clientX}} onTouchEnd={e=>{
+    if(e.target.tagName==='VIDEO')return
     const d=touch.current-e.changedTouches[0].clientX;if(Math.abs(d)>48)next(d>0?1:-1)
   }}>
-   <Photo key={f.src||f.id} file={f} large/>
+   {onVideo && f.kind==='video' ? <FeaturedPlayer key={f.id} file={f} start={direct}/> : <Photo key={f.src||f.id} file={f} large/>}
    {list.length>1&&<><button className="prev" aria-label="Sebelumnya" onClick={()=>next(-1)}><ChevronLeft/></button>
    <button className="next" aria-label="Berikutnya" onClick={()=>next(1)}><ChevronRight/></button></>}
   </div>
   <div className="caption"><span>{n+1} / {list.length}</span><strong>{f.name}</strong>{f.id?<a className="btn glass" href={fileUrl(f.id)} target="_blank" rel="noreferrer">Buka di Drive</a>:<a className="btn glass" href={f.src} download><Download/>Unduh</a>}</div>
  </Modal>
 }
-function PhotoGrid({list,curated=false}){
+function PhotoGrid({list,curated=false,onVideo,paused}){
  const [max,more]=useState(12),[viewer,pick]=useState(null)
  if(!list.length&&!viewer)return null
  return <>
-  <div className={curated?"tiles curated":"tiles"}>{list.slice(0,max).map((f,i)=><button key={f.src||f.id} className="photo" aria-label={'Buka '+f.name} onClick={()=>pick({list,initial:i})}>
-    <Photo file={f}/><span className="hover"><Maximize2 size={20}/>{f.name}</span>{f.kind==='video'&&<span className="play"><Play fill="currentColor"/></span>}
+  <div className={curated?"tiles curated":"tiles"}>{list.slice(0,max).map((f,i)=><button key={f.src||f.id} className="photo" aria-label={(curated&&f.kind==='video'?'Putar video ':'Buka ')+f.name} onClick={()=>pick({list,initial:i})}>
+    {curated&&f.kind==='video'?<FeaturedClip file={f} paused={paused||!!viewer}/>:<Photo file={f}/>}
+    <span className="hover">{curated&&f.kind==='video'?'Putar dengan suara':<><Maximize2 size={20}/>{f.name}</>}</span>
+    {f.kind==='video'&&<span className="play"><Play fill="currentColor"/></span>}
    </button>)}</div>
    {max<list.length&&<div className="more-wrap"><button className="btn wine" onClick={()=>more(m=>m+24)}>Lihat {Math.min(24,list.length-max)} lainnya</button></div>}
-   {viewer&&<Lightbox list={viewer.list} initial={viewer.initial} close={()=>pick(null)}/>}
+   {viewer&&<Lightbox onVideo={onVideo} list={viewer.list} initial={viewer.initial} close={()=>pick(null)}/>}
  </>
 }
 const badges=[
@@ -191,21 +350,28 @@ function Journal(){
    </div>)}
  </div>
 }
-export default function Gallery(){
+export default function Gallery({onVideo,paused}) {
  const [tab,setTab]=useState(0)
- const [picks,choose]=useState([]),ready=useRef(false)
- useEffect(()=>{if(!ready.current){choose(drawPhotos());ready.current=true}},[])
- return <section id="dokumentasi" className="section light"><Ambient variant="air-gallery"/>
+ const section=useRef(null)
+ const {items,status,shuffle}=useFeatured(section)
+ const waiting=status==='waiting', retry=status==='error'||status==='empty'
+ return <section id="dokumentasi" className="section light" ref={section}><Ambient variant="air-gallery"/>
   <div className="wrap">
    <div className="section-title" data-reveal=""><Title>Dokumentasi</Title>
     <p>Hari-hari kami di Kayumas, dari rapat pertama sampai malam perpisahan.</p></div>
-   <div className="tab-row">{tabs.map(([name,I],i)=><button aria-pressed={tab===i} key={name} onClick={()=>setTab(i)}><I size={18}/>{name}</button>)}{!tab&&<button className="shuffle" onClick={()=>choose(drawPhotos(picks))}><Shuffle size={17}/>Acak foto</button>}</div>
+   <div className="tab-row">
+    {tabs.map(([name,I],i)=><button aria-pressed={tab===i} key={name} onClick={()=>setTab(i)}><I size={18}/>{name}</button>)}
+    {tab===0&&<button type="button" className="shuffle" disabled={waiting} onClick={shuffle}>
+     {retry?<><RefreshCw size={17}/>Coba lagi</>:<><Shuffle size={17}/>Acak lagi</>}
+    </button>}
+   </div>
    <div className="gallery" key={tab}>
-    {tab===0?<PhotoGrid list={picks} curated/>:tab===1?<Drive/>:<Journal/>}
+    {tab===0?<>{waiting?<div className="pending" role="status">Menyiapkan galeri pilihan…</div>:
+     retry?<p className="album-note" role="status">
+      {status==='empty'?'Belum ada foto atau video di album posko.':'Galeri pilihan belum bisa dimuat.'}
+      {' '}<a href={folderUrl(poskoId)} target="_blank" rel="noreferrer" style={{textDecoration:'underline'}}>Buka album di Drive</a>
+     </p>:<PhotoGrid list={items} curated onVideo={onVideo} paused={paused}/>}</>:tab===1?<Drive/>:<Journal/>}
    </div>
   </div>
  </section>
 }
-
-
-

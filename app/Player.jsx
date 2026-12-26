@@ -1,7 +1,7 @@
 'use client'
 import {useEffect,useRef,useState} from 'react'
 import {Play,Pause,SkipForward,Volume2,VolumeX,Music2,X} from 'lucide-react'
-const tracks=[['Banda Neira','Sampai Jadi Debu','sampai-jadi-debu'],['TULUS','Nala','nala']]
+const tracks=[['Banda Neira','Sampai Jadi Debu','sampai-jadi-debu.mp3?v=55fb6223'],['TULUS','Nala','nala.mp3']]
 export default function Player({movie}){
  const audio=useRef(),box=useRef(),wish=useRef(true),idx=useRef(0),blocked=useRef(false)
  const [playing,set]=useState(false),[n,pick]=useState(0),[open,expand]=useState(false),[vol,volume]=useState(.5),[error,warn]=useState('')
@@ -15,7 +15,7 @@ export default function Player({movie}){
  function choose(i){
   const a=audio.current
   idx.current=i;pick(i);wish.current=true
-  a.src='/audio/'+tracks[i][2]+'.mp3'
+  a.src='/audio/'+tracks[i][2]
   start()
  }
  function toggle(){

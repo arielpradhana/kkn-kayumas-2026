@@ -232,6 +232,7 @@ function Header({movie,paused}){
 }
 export default function Home(){
  const [intro,showIntro]=useState(true),[paused,pause]=useState(false),[selection,pick]=useState({index:0}),[movie,watch]=useState(false)
+ const [galleryVideo,setGalleryVideo]=useState(false)
  const finish=useCallback(()=>showIntro(false),[])
  useEffect(()=>{
    if(matchMedia('(prefers-reduced-motion:reduce)').matches){pause(true);finish()}
@@ -249,7 +250,7 @@ export default function Home(){
  return <>
   <Motion paused={paused}/>
   <div inert={intro||undefined} className={intro?'site waiting':'site ready'}>
-  <Header movie={movie} paused={paused}/>
+  <Header movie={movie||galleryVideo} paused={paused}/>
   <main><div className="cover"><section id="beranda">
      <div className="sky"/><div className="vignette"/><div className="sun"/><div className="leak"/><Topo/>
      <div className="embers" aria-hidden="true">{Array.from({length:42},(_,i)=><i key={i} style={{left:(i*47.04%100)+'%',top:((i*13.73)%99)+'%',animationDuration:(6+i%9)+'s',animationDelay:-(i*2.7%11)+'s','--size':i%6===0?'4px':'2px'}}/>)}</div>
@@ -272,7 +273,7 @@ export default function Home(){
   </div>
   <About name={cards[selection.index].nick} paused={paused}/>
   <Portraits paused={paused}/><Program/>
-  <Crew onChoose={selectCard} paused={paused||movie}/><Gallery/><Cinema open={()=>watch(true)}/></main>
+  <Crew onChoose={selectCard} paused={paused||movie}/><Gallery onVideo={setGalleryVideo} paused={intro||paused||movie}/><Cinema open={()=>watch(true)}/></main>
   <footer><div className="footart"><Ambient variant="air-footer"/>
    <div data-reveal=""><Type alt="KKN Kolaboratif 2026 Kayumas"/>
    <p className="farewell">Sampai jumpa lagi, Kayumas!</p><div className="social"><a href={ig} target="_blank" rel="noopener noreferrer"><Instagram/> Instagram</a><a href="https://www.tiktok.com/@kknkayumas2026" target="_blank" rel="noopener noreferrer"><Music2 size={19}/>TikTok</a></div></div>
