@@ -2,6 +2,7 @@
 import {useEffect, useRef, useState} from 'react'
 import {Maximize2,MoveHorizontal,ArrowDown} from 'lucide-react'
 import Modal from './Modal'
+import {motionProfile} from './motionProfile'
 import {createRelief} from './photoRelief'
 
 const portraits={
@@ -18,6 +19,10 @@ function PortraitScene({group,paused,open}){
  const dragged=useRef(false)
  useEffect(()=>{
    const el=host.current,canvas=surface.current,image=picture.current
+   const {mobile,modest,interval}=motionProfile()
+   // The inline phone view uses the original transparent cutout with CSS perspective.
+   // The enlarged view retains the relief mesh on capable devices.
+   const useGPU=!mobile||(!button&&!modest)
    let renderer=null,visible=false,frame=0,prev=0,timeout=0,disposed=false,active=0,light=0
    let goalX=0,goalY=0,x=0,y=0,vx=0,vy=0,press=null
    function paint(){
@@ -29,6 +34,7 @@ function PortraitScene({group,paused,open}){
    function step(now){
      frame=0
      if(!visible||disposed)return
+     if(prev&&now-prev<interval-1.3){frame=requestAnimationFrame(step);return}
      const dt=prev?Math.min(2.2,Math.max(.2,(now-prev)/16.667)):1
      prev=now
      for(let i=0;i<3;i++){
@@ -51,13 +57,17 @@ function PortraitScene({group,paused,open}){
    }
    function point(e){
      if(e.pointerType!=='mouse'&&!press)return
-     if(press&&Math.hypot(e.clientX-press[0],e.clientY-press[1])>6)dragged.current=true
-     const r=el.getBoundingClientRect()
+     if(press){
+       const dx=e.clientX-press[0],dy=e.clientY-press[1]
+       if(Math.hypot(dx,dy)>6)dragged.current=true
+       if(e.pointerType!=='mouse'&&(Math.abs(dx)<6||Math.abs(dx)<Math.abs(dy)))return
+     }
+     const r=press?.[2]||el.getBoundingClientRect()
      move(2.25*((e.clientX-r.left)/r.width-.5),2.25*(.5-(e.clientY-r.top)/r.height),1)
    }
    function down(e){
      if(!e.isPrimary||e.button!==0)return
-     clearTimeout(timeout);press=[e.clientX,e.clientY];dragged.current=false
+     clearTimeout(timeout);press=[e.clientX,e.clientY,el.getBoundingClientRect()];dragged.current=false
      el.setPointerCapture(e.pointerId);point(e)
    }
    function up(e){press=null;if(e.pointerType!=='mouse'||!el.matches(':hover'))reset()}
@@ -69,26 +79,27 @@ function PortraitScene({group,paused,open}){
      timeout=setTimeout(reset,1350)
    }
    function resize(){
-     const px=Math.max(1,Math.min(1250,Math.ceil(canvas.clientWidth*Math.min(window.devicePixelRatio||1,2))))
+     const px=Math.max(1,Math.min(mobile?640:1250,Math.ceil(canvas.clientWidth*Math.min(window.devicePixelRatio||1,2))))
+     if(!renderer||!visible||!canvas.clientWidth)return
      if(px!==canvas.width)canvas.width=canvas.height=px
      paint()
    }
    let tried=false
    function setup(){
-     if(disposed||tried||!visible||!image.complete||!image.naturalWidth||paused)return
+     if(!useGPU||disposed||tried||!visible||!image.complete||!image.naturalWidth||paused)return
      tried=true
      try{
        renderer=createRelief(canvas,image,group)
-       if(renderer){resize();el.classList.add('gl-ready')}
+       if(renderer){el.classList.add('gl-ready');resize()}
      }catch{renderer?.dispose();renderer=null}
    }
    const io=new IntersectionObserver(([entry])=>{
      visible=entry.isIntersecting
-     if(visible){setup();paint();if(!paused&&!frame)frame=requestAnimationFrame(step)}
+     if(visible){setup();if(!paused&&!frame)frame=requestAnimationFrame(step)}
      else{cancelAnimationFrame(frame);frame=0;prev=0}
    },{rootMargin:'150px'})
    io.observe(el)
-   const sizes=new ResizeObserver(resize);sizes.observe(canvas)
+   const sizes=new ResizeObserver(resize);if(useGPU)sizes.observe(canvas)
    function lost(e){e.preventDefault();renderer=null;el.classList.remove('gl-ready')}
    function restore(){tried=false;setup()}
    image.addEventListener('load',setup)
@@ -113,7 +124,7 @@ function PortraitScene({group,paused,open}){
    <span className="ground" aria-hidden="true"/>
    <span className="cast" aria-hidden="true"/>
    <span className="sculpture">
-     <span className="paper-person"><img ref={picture} src={src} alt={alt} loading="lazy" draggable="false"/><span className="coat" aria-hidden="true" style={{maskImage:'url('+src+')'}}/></span>
+     <span className="paper-person"><img ref={picture} src={src} alt={alt} loading="lazy" decoding="async" draggable="false"/><span className="coat" aria-hidden="true" style={{maskImage:'url('+src+')'}}/></span>
      <canvas aria-hidden="true" ref={surface}/>
    </span>
    {button&&<span className="stage-label">{label}<Maximize2 size={15} strokeWidth={1.7}/></span>}

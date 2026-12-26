@@ -37,7 +37,7 @@ function panel(u,v,rear){
  z+=.009*exp(-((p-.98)**2)/.00009)
  return [x,y,rear?-z:z,ix,iy,shade]
 }
-function vestMesh(W=80,H=94){
+export function vestMesh(W=80,H=94){
  const pts=[],idx=[]
  function grid(w,h,fn,rev){
   for(let j=0;j<=h;j++)for(let i=0;i<=w;i++){
@@ -67,8 +67,8 @@ function vestMesh(W=80,H=94){
  return {pos,tex,norm,idx:new Uint16Array(idx)}
 }
 // A software z-buffer allows interactive rotation on browsers without WebGL.
-export function makeRenderer(texture,size){
- const {pos,tex,norm,idx}=vestMesh()
+export function makeRenderer(texture,size,compact=false){
+ const {pos,tex,norm,idx}=compact?vestMesh(44,48):vestMesh()
  const points=new Float32Array(pos.length),light=new Float32Array(pos.length/3)
  const color=new Uint8ClampedArray(size*size*4),zbuf=new Float32Array(size*size)
  const noise=Float32Array.from({length:4096},(_,i)=>.963+Math.random()*.064+(i%2)*.012)
@@ -104,7 +104,7 @@ export function makeRenderer(texture,size){
      if(det>0){color[p]=140*shade;color[p+1]=113*shade;color[p+2]=87*shade}
      else{
       const s=round(tex[a]*(1-u-v)+tex[b]*u+tex[c]*v),t=round(tex[a+1]*(1-u-v)+tex[b+1]*u+tex[c+1]*v)
-      const k=(t*1920+s)*4
+      const k=compact?((t>>1)*960+(s>>1))*4:(t*1920+s)*4
       color[p]=texture[k]*shade;color[p+1]=texture[k+1]*shade;color[p+2]=texture[k+2]*shade
      }
      color[p+3]=255

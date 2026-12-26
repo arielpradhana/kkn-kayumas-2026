@@ -1,0 +1,60 @@
+/* Suspend loops on either side of the viewport, including decorative CSS effects. */
+.site .motion-outside :is(.landscape > *, .sky, .sun, .leak, .topo, .embers i, .glint, .bean, .vest, .hint, .group-b),
+.site .motion-outside .scroll-link i::after,
+.site.waiting:not(.dream-in) :is(.embers i, .sky, .bean, .glint, .sun, .leak, .topo) {
+  animation-play-state:paused!important;
+}
+.print .card-art:not(.displayed)+.displayed{animation:show-card .34s ease}
+@keyframes show-card{from{opacity:0}to{opacity:1}}
+.vest-surface{display:block;width:100%;aspect-ratio:1}
+.vest-surface canvas{height:100%;width:100%}
+@media(max-width:760px),(pointer:coarse) and (max-width:1100px){
+  /* Keep the native scroller. No blending pass over the entire viewport. */
+  html,.site{overflow-x:clip}
+  .site::after{display:none}
+  .site .landscape{contain:paint}
+  .site .motion-outside .landscape{visibility:hidden}
+  .site .motion-outside .landscape>*{animation:none!important}
+  .site .landscape>i:nth-of-type(n+5),.site .embers i:nth-of-type(n+10){display:none}
+  .site .landscape>i:nth-child(3n){filter:none}
+  .site .landscape>svg{mask-image:none;opacity:.14;width:115%;left:-7.5%}
+  .site :is(.air-gallery,.air-program)>svg{height:min(75%,95svh);top:auto;bottom:0;opacity:.105}
+  .site :is(.air-gallery,.air-program) .lamplight{animation:none;transform:none}
+  .site .landscape .hills,.site #potret::before{mix-blend-mode:normal}
+  .site .air-about .hills{filter:none;opacity:.19}
+  .site .orbit-lines{filter:none}
+  .site .vest{filter:none}
+  .site .vest::after{
+    content:"";position:absolute;bottom:1%;left:18%;width:66%;height:6%;pointer-events:none;
+    background:radial-gradient(ellipse closest-side,#32020259,transparent);
+  }
+  .site #beranda .sky{filter:none}
+  .site #beranda .sky::after{mix-blend-mode:normal;background:#a12912;opacity:.2}
+  [data-theme=light] .site #beranda .sky::after{opacity:.065}
+  .site #beranda .sun,.site .face::after{mix-blend-mode:normal}
+  .site #beranda .topo{mask-image:none;opacity:.14}
+  .site #beranda :is(.glass,.toggle,.partners),.site .p-photo span{backdrop-filter:none}
+  .site #beranda .glass{background:#43110665}
+  .site .partners{background:linear-gradient(116deg,#fff4e59c,#fff7df80 63%,#ffdeb491)}
+  .site .bean,.site .glint{filter:none}
+  .site .badge-field canvas{filter:none;pointer-events:none}
+  .site .face{box-shadow:0 1px 1px #ffffefc9 inset,0 .5cqw .46cqw #230202c4,1.6cqw 3cqw 4cqw #41120261}
+  .site .badge-field .hint,.site .badge-field .card-step{margin-top:0}
+  .site .badge-field .hint{transform:translate(-46%,calc(10px + var(--travel,0px))) rotate(-6deg)}
+  .site .badge-field .card-step{transform:translate(-50%,var(--travel,0px))}
+  .site .motion-outside :is(.rig,.bean){will-change:auto}
+  .site .negatives .member{will-change:auto;box-shadow:0 8px 12px #1c020542}
+  .site .member-shot .portrait{filter:none}
+  .site .photo-stage .cast{filter:none}
+  .photo-stage .sculpture{filter:none}
+  .photo-stage .paper-person img{filter:none}
+  .photo-stage .paper-person .coat{mix-blend-mode:normal;opacity:calc(.12 + var(--lit)*.65)}
+  .photo-stage .spot{opacity:calc(.58 + var(--lit)*.42)}
+  .site dialog::backdrop{backdrop-filter:none;background:#210300d9}
+}
+@media(max-width:760px){
+  .site .badge-field .hint{transform:translate(-43%,calc(5px + var(--travel,0px))) rotate(-5deg)}
+}
+@media(max-width:760px) and (hover:none){
+  .site .badge-field .card-step{transform:translateY(var(--travel,0px))}
+}
