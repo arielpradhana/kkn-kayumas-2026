@@ -1,0 +1,104 @@
+.intro-playing,body:has(dialog[open]){overflow:hidden}
+.splash{
+ --ease-out:cubic-bezier(.17,.79,.22,1);
+ --travel-ease:cubic-bezier(.68,0,.18,1);
+ --spring:cubic-bezier(.18,.78,.27,1.14);
+ --seal:min(26svh,42vw,304px);
+ --join-x:-44vw;--join-y:-25svh;--join-scale:.25;
+ position:fixed;inset:0;isolation:isolate;z-index:100;overflow:hidden;
+ color:#721b0f;animation:opening 4s linear both
+}
+@keyframes opening{0%,100%{opacity:1}}
+.postcard,.valley,.print-grain{position:absolute;inset:0;overflow:hidden}
+.postcard{background:linear-gradient(#fff7e2 5%,#ffeabe 46%,#ffc278 87%);animation:paperExit .81s 3.19s var(--travel-ease) both}
+.valley{perspective:1200px}
+.print-grain{background:url(/img/serat.webp);opacity:.082;mix-blend-mode:multiply;pointer-events:none}
+.daylight{position:absolute;top:33%;left:50%;width:calc(var(--seal)*1.36);aspect-ratio:1;translate:-50% -50%;border-radius:50%;background:linear-gradient(#ffe1a0,#ffbf58 54%,#f98636);box-shadow:0 0 130px 20px #ffb54744;mask-image:linear-gradient(black 18%,#0009 49%,transparent 88%);animation:sunrise 2.6s var(--ease-out) both}
+.wisps{position:absolute;inset:0;width:100%;height:86%;color:#fffcf0b8;animation:wisps 4s ease-out both}
+.range{position:absolute;bottom:-4%;width:100%;height:52%;overflow:visible;animation:panorama 1.9s var(--ease-out) both}
+.range-far,.range-mid,.range-near{transform-origin:center bottom}
+.range-far{animation:ridge 1.64s .04s var(--ease-out) both}
+.range-mid{animation:ridge 1.68s .19s var(--ease-out) both}
+.range-near{animation:ridge 1.7s .38s var(--ease-out) both}
+.branch{position:absolute;bottom:-9%;width:min(29vw,54svh);color:#3f130e;--vein:#a15029;transform-origin:bottom left;animation:foliage 2.38s .36s var(--ease-out) both}
+.branch.west{left:-2%}
+.branch.east{right:-3%;bottom:-6%;scale:-1 1;transform-origin:50% 100%;animation-delay:.52s}
+.branch svg{width:100%;overflow:visible}
+.flock{position:absolute;top:30%;left:68%;width:10%;height:11%;color:#a4421c;animation:crossSky 3.36s .58s cubic-bezier(.22,.6,.42,.86) both}
+.flock svg{position:absolute;width:23%;animation:wing .53s alternate infinite ease-in-out}
+.flock svg:nth-child(2){left:38%;top:24%;scale:.83;animation-delay:-.2s}
+.flock svg:nth-child(3){left:12%;top:47%;scale:.64;animation-delay:-.35s}
+@keyframes crossSky{0%{translate:19vw 10svh;opacity:0}28%,86%{opacity:.86}100%{translate:-3vw -7svh;opacity:0}}
+@keyframes wing{from{transform:rotate(10deg) scaleY(.42)}to{transform:rotate(-6deg) scaleY(1.2)}}
+@keyframes sunrise{0%{transform:translateY(125%) scale(.3);opacity:0}36%{opacity:.87}100%{transform:translateY(-6%) scale(1.15);opacity:1}}
+@keyframes wisps{from{translate:-7vw 0;opacity:.2}to{translate:4vw 0}}
+@keyframes panorama{from{transform:scale(1.26) translateY(14%)}to{transform:scale(1)}}
+@keyframes ridge{from{transform:translateY(54%) scaleY(.6)}to{transform:none}}
+@keyframes foliage{from{transform:translate(-15%,58%) rotate(-26deg) scale(1.49)}65%{transform:translate(0,0) rotate(4deg) scale(1.03)}to{transform:none}}
+/* Each piece meets at its original position before the whole, sharp logo takes over. */
+.seed-pin{width:var(--seal);position:absolute;top:31%;left:50%;aspect-ratio:1;pointer-events:none;transform-origin:0 0;animation:dock .89s 3.11s var(--travel-ease) both}
+.seed-rise,.seed-art,.seed,.fragment{position:absolute;width:100%;height:100%;top:0;left:0}
+.seed-rise{animation:liftSeal 1.02s .86s var(--travel-ease) both;transform-origin:0 0}
+.seed-art{translate:-46% -46%}
+.fragment{transform-origin:46% 46%;user-select:none}
+.seed{transform-origin:46% 37%;animation:beanFall .88s var(--spring) both,exchange .15s 1.4s forwards}
+@keyframes beanFall{
+ 0%{transform:translate(-59%,-94%) rotate(-122deg) scale(2.7);opacity:0}
+ 21%{opacity:1}
+ 58%{transform:translate(3%,7%) rotate(13deg) scale(1.18)}
+ 100%{transform:none}
+}
+.peak{clip-path:polygon(19% 31%,19% 0,73% 0,73% 31%,64% 31%,56% 37%,50% 26%,46% 23%,42% 26%,36% 37%,29% 32%);animation:peakRise .62s .6s var(--spring) both,exchange .14s 1.42s forwards}
+.leaf-left{clip-path:polygon(0 0,19% 0,19% 31%,29% 32%,36% 37%,42% 26%,46% 23%,46% 62%,31% 61%,27% 67%,0 56%);animation:fanLeft .68s .45s var(--spring) both,exchange .14s 1.42s forwards}
+.leaf-right{clip-path:polygon(100% 0,73% 0,73% 31%,64% 31%,56% 37%,50% 26%,46% 23%,46% 62%,61% 61%,65% 67%,100% 56%);animation:fanRight .68s .53s var(--spring) both,exchange .14s 1.42s forwards}
+.clasp{clip-path:polygon(0 56%,27% 67%,31% 61%,46% 62%,61% 61%,65% 67%,100% 56%,100% 100%,0 100%);animation:clasp .55s .8s var(--spring) both,exchange .14s 1.42s forwards}
+.united{animation:joinSeal .14s 1.3s both}
+@keyframes peakRise{from{transform:translateY(26%) scale(.3);opacity:0}to{transform:none;opacity:1}}
+@keyframes fanLeft{from{transform:translate(4%,16%) rotate(-82deg) scale(.15);opacity:0}to{transform:none;opacity:1}}
+@keyframes fanRight{from{transform:translate(-4%,16%) rotate(82deg) scale(.15);opacity:0}to{transform:none;opacity:1}}
+@keyframes clasp{from{transform:translateY(32%) scale(.57);opacity:0}to{transform:none;opacity:1}}
+@keyframes exchange{from{opacity:1}to{opacity:0}}
+@keyframes joinSeal{from{opacity:0}to{opacity:1}}
+@keyframes liftSeal{0%{transform:translateY(16svh) scale(1.57)}100%{transform:none}}
+.signature{position:absolute;top:46%;left:50%;translate:-50% 0;white-space:nowrap;text-align:center;perspective:950px;animation:signed .5s 3.04s cubic-bezier(.62,.06,.59,.98) both}
+.intro-upper{display:block;font:700 clamp(.78rem,min(2.3svh,2.15vw),1.55rem)/1.2 DM,sans-serif;letter-spacing:.34em;margin-right:-.34em;text-transform:uppercase;animation:setType .85s 1.15s var(--ease-out) both;color:#9c3714}
+.logotype{font:700 min(19.8vw,15.9svh,189px)/1.05 Bodoni,Georgia,serif;letter-spacing:-.048em;padding-right:.04em;text-shadow:0 .018em 0 #ffe9bf}
+.logotype span{display:inline-block;animation:inkIntro .74s calc(1.22s + var(--i)*.052s) var(--ease-out) both;transform-origin:50% 82%}
+.logotype span:first-child{font-family:Kayumas,Bodoni,serif}
+.signature strong{display:block;position:relative;margin-top:.04em;font:700 min(12vw,7.8svh,89px)/1 Caveat,cursive;color:#8d280f;rotate:-4deg;animation:dateInk .64s 1.92s var(--ease-out) both}
+@keyframes setType{from{letter-spacing:.84em;transform:translateY(85%);opacity:0}to{opacity:1}}
+@keyframes inkIntro{0%{transform:translateY(50%) rotateX(-75deg) rotate(-9deg);opacity:0}58%{transform:translateY(-5%) rotateX(9deg) rotate(1.2deg);opacity:1}100%{transform:none;opacity:1}}
+@keyframes dateInk{from{clip-path:inset(-25% 70% -25% 0);transform:translateX(-3%)}to{clip-path:inset(-25% 20% -25% 0);transform:none}}
+@keyframes signed{from{opacity:1;transform:none}to{opacity:0;transform:translateY(-6svh) scale(.89)}}
+@keyframes paperExit{
+ 0%{clip-path:ellipse(140% 125% at 50% 0%)}
+ 100%{clip-path:ellipse(92% 0% at 50% 0%)}
+}
+@keyframes dock{
+ 0%{transform:none}
+ 100%{transform:translate3d(var(--join-x),var(--join-y),0) scale(var(--join-scale))}
+}
+.splash .skip{display:flex;align-items:center;gap:9px;position:absolute;left:50%;translate:-50% 0;bottom:max(18px,5svh);font:700 .94rem DM,sans-serif;white-space:nowrap;padding:11px 20px;color:#fff8e9;border-radius:100px;border:1px solid #ffe1bf96;background:#3a0b09bf;transition:background .2s;animation:leaveSkip .3s 3.09s both}
+.splash .skip:hover{background:#83240e}
+@keyframes leaveSkip{to{opacity:0;transform:translateY(12px)}}
+@keyframes enter{from{opacity:0;transform:translateY(23px)}to{opacity:1;transform:none}}
+.site.waiting .brand img,.site.waiting:not(.dream-in) .hero-copy,.site.waiting:not(.dream-in) .badge-field{visibility:hidden}
+.site.dream-in .hero-copy>*{animation:enter .8s cubic-bezier(.22,.83,.3,1) both}
+.site.dream-in .hero-copy p{animation-delay:.09s}.site.dream-in .hero-copy .actions{animation-delay:.18s}
+.site.dream-in .badge-field,.site.ready .badge-field{animation:hang 1s cubic-bezier(.14,.79,.31,1) both}
+.paused .hero-copy>*,.paused .badge-field,.paused .gallery,.paused dialog[open],.paused [data-reveal]{animation:none!important;opacity:1!important;translate:0!important}
+@media(max-aspect-ratio:4/5){
+ .branch{width:40vw;bottom:-2%}
+ .branch.east{bottom:0}
+ .range{height:47%;width:153%;left:-26%}
+ .signature{top:45.4%}
+ .logotype{font-size:min(19.6vw,13.5svh)}
+ .signature strong{font-size:min(13vw,7.4svh)}
+ .flock{width:16%;top:22%;left:73%}
+ .seed-pin{top:32%}
+}
+@media(max-height:505px){
+ .splash .skip{bottom:3svh;font-size:.82rem;padding:7px 15px}
+ .intro-upper{font-size:min(3svh,1rem)}
+}
+@media(prefers-reduced-motion:reduce){.splash,.splash *{animation:none!important}.splash{display:none}}

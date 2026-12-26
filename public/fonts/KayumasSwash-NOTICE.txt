@@ -1,0 +1,4 @@
+Kayumas Swash Bold is a modified version of Bodoni Moda Bold with decorative capital glyphs.
+Copyright 2020 The Bodoni Moda Project Authors (https://github.com/indestructible-type/Bodoni)
+The modified font is distributed under the SIL Open Font License 1.1.
+See bodoni-moda-OFL.txt in this directory.
