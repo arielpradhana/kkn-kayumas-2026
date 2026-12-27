@@ -3,7 +3,7 @@ import Ambient from './Ambient'
 import {useState,useRef,useEffect} from 'react'
 import localIndex from './album-index.json'
 import {Coffee, MapPin, TreePine, CalendarDays, Camera, UsersRound, HeartPulse, School, MoonStar, Mountain, Shirt, Globe2, PartyPopper, MessagesSquare, Leaf, BookOpen, Tent, Download, Play, VolumeX, FolderOpen, ChevronLeft, ChevronRight, Image as ImageIcon, Images, Film, Maximize2, Shuffle, RefreshCw, ArrowDownWideNarrow} from 'lucide-react'
-import {selectMedia, poskoId} from './galeriPilihan'
+import {selectMedia, byAlbumName} from './galeriPilihan'
 import {driveId,folders,subalbums,videos,journal} from './data'
 import Modal from './Modal'
 import Title from './Title'
@@ -13,24 +13,27 @@ const fileUrl=id=>drive+'file/d/'+id+'/view'
 const root={name:'Semua album',id:driveId}
 const tabs=[['Galeri Pilihan',Images],['Galeri',FolderOpen],['Jurnal 35 Hari',Film]]
 
-const sessionKey = 'kayumas:galeri-pilihan:v1'
+const sessionKey = 'kayumas:galeri-pilihan:v2'
 function draw(pool, current) {
-  let lastIds = current?.map(f => f.id)
-  if (!lastIds) {
-    try { lastIds = JSON.parse(sessionStorage.getItem(sessionKey)) } catch {}
+  let last = current
+  if (!last?.length) {
+    try { last = JSON.parse(sessionStorage.getItem(sessionKey)) } catch {}
   }
-  const items = selectMedia(pool, Array.isArray(lastIds) ? lastIds : [])
+  const items = selectMedia(pool, Array.isArray(last) ? last : [])
   if (items.length) {
-    try { sessionStorage.setItem(sessionKey, JSON.stringify(items.map(f => f.id))) } catch {}
+    const recent = items.map(({id,albumId})=>({id,albumId}))
+    try { sessionStorage.setItem(sessionKey, JSON.stringify(recent)) } catch {}
   }
   return items
 }
 
-// Wait until the gallery is near the screen. Reuse its metadata on tab changes and reshuffles.
+// Lazy-load only metadata. Shuffle locally, refreshing an expired set on
+// demand without clearing the current thumbnails during a slow request.
 function useFeatured(section) {
   const pool = useRef(null)
   const [items, setItems] = useState([])
   const [status, setStatus] = useState('waiting')
+  const [partial, setPartial] = useState(false)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     let stopped = false, timeout, observer
@@ -39,19 +42,27 @@ function useFeatured(section) {
       observer?.disconnect()
       timeout = setTimeout(() => controller.abort(), 22000)
       try {
-        const response = await fetch('/api/album?pilihan=1' + (attempt ? '&refresh=1' : ''), {
+        const retry = attempt && !pool.current?.data
+        const response = await fetch('/api/album?pilihan=1' + (retry ? '&refresh=1' : ''), {
           signal: controller.signal, cache: 'no-store'
         })
         if (!response.ok) throw Error('Album tidak tersedia')
         const next = await response.json()
         if (stopped) return
         if (!Array.isArray(next.photos) || !Array.isArray(next.videos)) throw Error('Daftar tidak valid')
-        pool.current = next
         const selection = draw(next)
+        if (!selection.length && next.partial) throw Error('Album belum siap')
+        pool.current = selection.length ? {data:next, expires:Date.now()+45000} : null
         setItems(selection)
+        setPartial(Boolean(next.partial))
         setStatus(selection.length ? 'ready' : 'empty')
       } catch {
-        if (!stopped) setStatus('error')
+        if (stopped) return
+        if (pool.current) {
+          setPartial(true)
+          setItems(draw(pool.current.data))
+          setStatus('ready')
+        } else setStatus('error')
       } finally {
         clearTimeout(timeout)
       }
@@ -71,13 +82,14 @@ function useFeatured(section) {
     }
   }, [section, attempt])
   function shuffle() {
-    if (status === 'ready') setItems(draw(pool.current, items))
-    else if (status !== 'waiting') {
+    if (status === 'waiting') return
+    if (pool.current?.expires > Date.now()) setItems(draw(pool.current.data, items))
+    else {
       setStatus('waiting')
       setAttempt(n => n + 1)
     }
   }
-  return {items, status, shuffle}
+  return {items, status, shuffle, partial}
 }
 
 function Photo({file,large=false}){
@@ -87,7 +99,7 @@ function Photo({file,large=false}){
  if(tries>1||file.kind==='video'&&large)return large?<iframe className="drive-item" src={drive+'file/d/'+file.id+'/preview'} title={file.name} allowFullScreen/>:<span className="failed"><ImageIcon/>{file.name}</span>
  return <img style={{objectPosition:file.position}} referrerPolicy="no-referrer" loading={large?'eager':'lazy'} src={tries===0?'https://lh3.googleusercontent.com/d/'+file.id+'=w'+w:drive+'thumbnail?id='+file.id+'&sz=w'+w} alt={file.name} onError={()=>retry(n=>n+1)}/>
 }
-const videoUrl = file => '/api/album?video=' + encodeURIComponent(file.id)
+const videoUrl = file => '/api/album?' + new URLSearchParams({video:file.id, path:file.path})
 const previewQuery = '(min-width: 761px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)'
 
 // A phone gets only the poster. Never assign a video URL just to check eligibility.
@@ -186,6 +198,7 @@ function FeaturedPlayer({file, start}) {
    onError={()=>setFallback(true)}/>
 }
 
+const mediaLabel = f => f.album ? f.album + ' · ' + f.name : f.name
 function Lightbox({list,initial,close,onVideo}){
  const [n,set]=useState(initial),f=list[n],touch=useRef(null)
  const [direct,setDirect]=useState(true)
@@ -199,7 +212,7 @@ function Lightbox({list,initial,close,onVideo}){
    const key=e=>{if(e.target.tagName==='VIDEO')return;if(e.key==='ArrowRight')next(1);if(e.key==='ArrowLeft')next(-1)}
    document.addEventListener('keydown',key);return()=>document.removeEventListener('keydown',key)
  },[list.length])
- return <Modal kind="viewer" title={f.name} close={close}>
+ return <Modal kind="viewer" title={mediaLabel(f)} close={close}>
   <div className="full-photo" onTouchStart={e=>{touch.current=e.touches[0].clientX}} onTouchEnd={e=>{
     if(e.target.tagName==='VIDEO')return
     const d=touch.current-e.changedTouches[0].clientX;if(Math.abs(d)>48)next(d>0?1:-1)
@@ -208,16 +221,16 @@ function Lightbox({list,initial,close,onVideo}){
    {list.length>1&&<><button className="prev" aria-label="Sebelumnya" onClick={()=>next(-1)}><ChevronLeft/></button>
    <button className="next" aria-label="Berikutnya" onClick={()=>next(1)}><ChevronRight/></button></>}
   </div>
-  <div className="caption"><span>{n+1} / {list.length}</span><strong>{f.name}</strong>{f.id?<a className="btn glass" href={fileUrl(f.id)} target="_blank" rel="noreferrer">Buka di Drive</a>:<a className="btn glass" href={f.src} download><Download/>Unduh</a>}</div>
+  <div className="caption"><span>{n+1} / {list.length}</span><strong title={mediaLabel(f)}>{mediaLabel(f)}</strong>{f.id?<a className="btn glass" href={fileUrl(f.id)} target="_blank" rel="noreferrer">Buka di Drive</a>:<a className="btn glass" href={f.src} download><Download/>Unduh</a>}</div>
  </Modal>
 }
 function PhotoGrid({list,curated=false,onVideo,paused}){
  const [max,more]=useState(12),[viewer,pick]=useState(null)
  if(!list.length&&!viewer)return null
  return <>
-  <div className={curated?"tiles curated":"tiles"}>{list.slice(0,max).map((f,i)=><button key={f.src||f.id} className="photo" aria-label={(curated&&f.kind==='video'?'Putar video ':'Buka ')+f.name} onClick={()=>pick({list,initial:i})}>
+  <div className={curated?"tiles curated":"tiles"}>{list.slice(0,max).map((f,i)=><button key={f.src||f.id} className="photo" data-album={f.albumId} aria-label={(curated&&f.kind==='video'?'Putar video ':'Buka ')+mediaLabel(f)} onClick={()=>pick({list,initial:i})}>
     {curated&&f.kind==='video'?<FeaturedClip file={f} paused={paused||!!viewer}/>:<Photo file={f}/>}
-    <span className="hover">{curated&&f.kind==='video'?'Putar dengan suara':<><Maximize2 size={20}/>{f.name}</>}</span>
+    <span className="hover">{curated&&f.kind==='video'?f.album+' · Putar dengan suara':<><Maximize2 size={20}/>{f.album||f.name}</>}</span>
     {f.kind==='video'&&<span className="play"><Play fill="currentColor"/></span>}
    </button>)}</div>
    {max<list.length&&<div className="more-wrap"><button className="btn wine" onClick={()=>more(m=>m+24)}>Lihat {Math.min(24,list.length-max)} lainnya</button></div>}
@@ -245,15 +258,13 @@ function Drive(){
  const files=content?.files||[]
  const fallback=idx===driveId?folders:subalbums[idx]||[]
  const children=files.filter(f=>f.kind==='folder')
- const order=(a,b)=>Number(!/^day /i.test(a.name))-Number(!/^day /i.test(b.name))||a.name.localeCompare(b.name,'id',{numeric:true})
  const unique=xs=>[...new Map(xs.map(x=>[x.id,x])).values()]
  const api=content?.mode==='api'
  // The server already sorted the entire album by its Drive creation time.
- const albums=api ? children : unique([...fallback,...children])
- if(!api||byName)albums.sort(order)
+ const albums=(api ? children : unique([...fallback,...children])).sort(byAlbumName)
  const live=files.filter(f=>f.kind!=='folder')
  const media=api ? live : unique([...indexed(here),...live])
- if(api&&byName)media.sort(order)
+ if(api&&byName)media.sort(byAlbumName)
  const samples=!media.length&&idx!==driveId?albums.flatMap(a=>indexed(a).slice(0,6)):[]
  const preview=media.length?media:samples
  const anchor=useRef(null),reload=useRef(null)
@@ -313,9 +324,9 @@ function Drive(){
  return <div className="drive" ref={anchor}>
    <div className="browser-bar">
     <div className="crumbs">{tree.map((f,i)=><span key={f.id}>{i>0&&<ChevronRight size={16}/>}<button onClick={()=>jump(tree.slice(0,i+1))}>{f.name}</button></span>)}</div>
-    {!embed&&api&&<button type="button" title={byName?'Urutkan dari yang terbaru':'Urutkan berdasarkan nama'} onClick={()=>sortByName(v=>!v)}
+    {!embed&&api&&media.length>1&&<button type="button" title={byName?'Urutkan file dari yang terbaru':'Urutkan file berdasarkan nama'} onClick={()=>sortByName(v=>!v)}
       style={{display:'inline-flex',alignItems:'center',gap:7,fontWeight:700,padding:'9px 0'}}>
-      <ArrowDownWideNarrow size={17}/>{byName?'Nama A–Z':'Terbaru'}
+      <ArrowDownWideNarrow size={17}/>{byName?'File A–Z':'File terbaru'}
     </button>}
     {!embed&&<button className="sync" disabled={loading} title="Muat ulang album" aria-label="Muat ulang album" onClick={()=>reload.current?.()}><RefreshCw size={17} className={loading?'spin':''}/></button>}
     <a target="_blank" rel="noreferrer" href={folderUrl(idx)}><FolderOpen size={18}/> Buka di Drive</a>
@@ -353,7 +364,7 @@ function Journal(){
 export default function Gallery({onVideo,paused}) {
  const [tab,setTab]=useState(0)
  const section=useRef(null)
- const {items,status,shuffle}=useFeatured(section)
+ const {items,status,shuffle,partial}=useFeatured(section)
  const waiting=status==='waiting', retry=status==='error'||status==='empty'
  return <section id="dokumentasi" className="section light" ref={section}><Ambient variant="air-gallery"/>
   <div className="wrap">
@@ -361,16 +372,18 @@ export default function Gallery({onVideo,paused}) {
     <p>Hari-hari kami di Kayumas, dari rapat pertama sampai malam perpisahan.</p></div>
    <div className="tab-row">
     {tabs.map(([name,I],i)=><button aria-pressed={tab===i} key={name} onClick={()=>setTab(i)}><I size={18}/>{name}</button>)}
-    {tab===0&&<button type="button" className="shuffle" disabled={waiting} onClick={shuffle}>
+    {tab===0&&<button type="button" className="shuffle" disabled={waiting} aria-busy={waiting} onClick={shuffle}>
      {retry?<><RefreshCw size={17}/>Coba lagi</>:<><Shuffle size={17}/>Acak lagi</>}
     </button>}
    </div>
    <div className="gallery" key={tab}>
-    {tab===0?<>{waiting?<div className="pending" role="status">Menyiapkan galeri pilihan…</div>:
+    {tab===0?<>{waiting&&!items.length?<div className="pending" role="status">Menyiapkan galeri pilihan…</div>:
      retry?<p className="album-note" role="status">
-      {status==='empty'?'Belum ada foto atau video di album posko.':'Galeri pilihan belum bisa dimuat.'}
-      {' '}<a href={folderUrl(poskoId)} target="_blank" rel="noreferrer" style={{textDecoration:'underline'}}>Buka album di Drive</a>
-     </p>:<PhotoGrid list={items} curated onVideo={onVideo} paused={paused}/>}</>:tab===1?<Drive/>:<Journal/>}
+      {status==='empty'?'Belum ada foto atau video di folder dokumentasi.':'Galeri pilihan belum bisa dimuat.'}
+      {' '}<a href={folderUrl(driveId)} target="_blank" rel="noreferrer" style={{textDecoration:'underline'}}>Buka dokumentasi di Drive</a>
+     </p>:<PhotoGrid list={items} curated onVideo={onVideo} paused={paused}/>}
+     {partial&&items.length>0&&<p className="album-note" role="status">Sebagian album belum bisa dimuat. Foto dan video diambil dari album yang tersedia.</p>}
+     </>:tab===1?<Drive/>:<Journal/>}
    </div>
   </div>
  </section>

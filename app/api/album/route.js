@@ -1,5 +1,5 @@
 import {driveId,folders,subalbums} from '../../data.js'
-import {makePool, poskoId} from '../../galeriPilihan.js'
+import {makePool} from '../../galeriPilihan.js'
 
 // Only the shared Kayumas tree. Never forward cookies, sign-in pages or private URLs.
 const valid=id=>/^[A-Za-z0-9_-]{12,90}$/.test(id)
@@ -29,19 +29,18 @@ const inFlight = new Map()
 const TTL = 45_000
 const timestamp = file => Date.parse(file.createdTime) || 0
 
-async function listFromDrive(id, key) {
-  const files = new Map()
-  const hashes = new Map()
+// Group sibling lookups, keeping the true parent of each file. When Drive
+// omits the parents field the caller retries those folders individually.
+async function listFromDrive(ids, key) {
+  const groups = new Map(ids.map(id => [id, {files:new Map(), hashes:new Map()}]))
+  const parents = ids.map(id => "'" + id + "' in parents").join(" or ")
   const query = new URLSearchParams({
-    q: "'" + id + "' in parents and trashed=false",
+    q: (ids.length === 1 ? parents : "(" + parents + ")") + " and trashed=false",
     pageSize: "1000",
-    fields: id === poskoId
-      ? "nextPageToken,incompleteSearch,files(id,name,mimeType,createdTime,md5Checksum)"
-      : "nextPageToken,incompleteSearch,files(id,name,mimeType,createdTime)",
+    fields: "nextPageToken,incompleteSearch,files(id,name,mimeType,parents,createdTime,md5Checksum)",
     supportsAllDrives: "true",
     includeItemsFromAllDrives: "true"
   })
-  // One deadline for all pages. Never put credentials in a URL or the client.
   const signal = AbortSignal.timeout(10_000)
   let partial = false
   const tokens = new Set()
@@ -55,27 +54,33 @@ async function listFromDrive(id, key) {
     partial ||= Boolean(data.incompleteSearch)
     for (const f of data.files) {
       const type = kind(f.name, f.mimeType)
-      if (type && valid(f.id)) {
-        if (f.md5Checksum) hashes.set(f.id, f.md5Checksum)
-        files.set(f.id, { id: f.id, name: f.name, kind: type, createdTime: f.createdTime })
-      }
+      if (!type || !valid(f.id)) continue
+      const parent = ids.length === 1 ? ids[0] : f.parents?.find(id => groups.has(id))
+      if (!parent) throw Error("Missing parent")
+      const group = groups.get(parent)
+      if (f.md5Checksum) group.hashes.set(f.id, f.md5Checksum)
+      group.files.set(f.id, {id:f.id, name:f.name, kind:type, createdTime:f.createdTime})
     }
     if (!data.nextPageToken) break
     if (tokens.has(data.nextPageToken)) throw Error("Repeated Drive page")
     tokens.add(data.nextPageToken)
     query.set("pageToken", data.nextPageToken)
   }
-  // Sort after pagination. A newly uploaded photo may have an older filename.
-  const sorted = [...files.values()].sort((a, b) => timestamp(b) - timestamp(a) ||
-    a.name.localeCompare(b.name, "id", { numeric: true }))
-  return { files: sorted, mode: "api", partial, hashes }
+  if (partial && ids.length > 1) throw Error("Incomplete search")
+  const results = new Map()
+  for (const [id, {files, hashes}] of groups) {
+    const sorted = [...files.values()].sort((a, b) => timestamp(b) - timestamp(a) ||
+      a.name.localeCompare(b.name, "id", {numeric:true}))
+    results.set(id, {files:sorted, mode:"api", partial, hashes})
+  }
+  return results
 }
 
 async function loadFolder(id) {
   const key = process.env.GOOGLE_DRIVE_API_KEY?.trim()
   if (key) {
     try {
-      const data = await listFromDrive(id, key)
+      const data = (await listFromDrive([id], key)).get(id)
       // The configured root contains the day folders. An empty root may mean lost access.
       if (data.files.length || id !== driveId) return data
     } catch (err) {
@@ -96,22 +101,118 @@ async function loadFolder(id) {
   throw Error("unavailable")
 }
 
+function remember(id, value) {
+  if (cache.size >= 100 && !cache.has(id)) cache.delete(cache.keys().next().value)
+  cache.set(id, { expires: Date.now() + TTL, value })
+  return value
+}
+
 async function readFolder(id, fresh = false) {
   if (inFlight.has(id)) return inFlight.get(id)
   const saved = cache.get(id)
   if (!fresh && saved && saved.expires > Date.now()) return saved.value
-  const task = loadFolder(id).then(value => {
-    if (cache.size >= 100 && !cache.has(id)) cache.delete(cache.keys().next().value)
-    cache.set(id, { expires: Date.now() + TTL, value })
-    return value
-  }).finally(() => inFlight.delete(id))
+  const task = loadFolder(id).then(value => remember(id, value)).finally(() => inFlight.delete(id))
   inFlight.set(id, task)
   return task
 }
 
-// Only public video files listed in Random di POSKO can be streamed through this route.
-// Forward a single byte range, including a seek to the MP4 index at the end of a file.
-async function poskoVideo(req, id) {
+async function parallel(list, limit, work) {
+  let index = 0
+  const worker = async () => {
+    while (index < list.length) await work(list[index++])
+  }
+  await Promise.all(Array.from({length:Math.min(limit,list.length)}, worker))
+}
+
+async function readLevel(level, fresh, deadline) {
+  const key = process.env.GOOGLE_DRIVE_API_KEY?.trim()
+  const missing = [], singles = []
+  for (const folder of level) {
+    const saved = cache.get(folder.id)
+    if (!fresh && saved?.expires > Date.now()) folder.data = saved.value
+    else if (key && !inFlight.has(folder.id)) missing.push(folder)
+    else singles.push(folder)
+  }
+  const batches = []
+  while (missing.length) batches.push(missing.splice(0, 8))
+  await parallel(batches, 4, async batch => {
+    if (Date.now() >= deadline) return
+    if (batch.length === 1) { singles.push(batch[0]); return }
+    try {
+      const result = await listFromDrive(batch.map(f=>f.id),key)
+      for (const f of batch) f.data = remember(f.id, result.get(f.id))
+    } catch {
+      singles.push(...batch)
+    }
+  })
+  await parallel(singles, 5, async f => {
+    if (Date.now() >= deadline) return
+    try { f.data = await readFolder(f.id, fresh) } catch { /* Keep the other albums available. */ }
+  })
+}
+
+// Start at the shared documentation root. Never trust folder IDs from a
+// browser when discovering the featured collection, including new albums.
+async function collectSources(fresh) {
+  const deadline = Date.now() + 16_000
+  const root = await readFolder(driveId, fresh)
+  const sources = []
+  const seen = new Set([driveId])
+  let level = [{id:driveId, path:[driveId], names:[], data:root}]
+  let partial = false
+  while (level.length) {
+    const next = []
+    for (const current of level) {
+      const {path, names, data} = current
+      if (!data) { partial = true; continue }
+      partial ||= data.partial
+      sources.push(current)
+      for (const f of data.files) {
+        if (f.kind !== 'folder' || seen.has(f.id)) continue
+        seen.add(f.id)
+        next.push({id:f.id, path:[...path,f.id], names:[...names,f.name]})
+      }
+    }
+    if (!next.length) break
+    if (Date.now() >= deadline) { partial = true; break }
+    // Keep slow siblings from delaying already available albums past the UI
+    // timeout. Late responses may still warm the short-lived folder cache.
+    let timer
+    try {
+      await Promise.race([
+        readLevel(next, fresh, deadline),
+        new Promise(resolve => {timer = setTimeout(resolve, deadline - Date.now())})
+      ])
+    } finally {
+      clearTimeout(timer)
+    }
+    level = next
+  }
+  return {sources, partial}
+}
+
+let collecting
+function sharedSources(fresh) {
+  if (!collecting) collecting = collectSources(fresh).finally(() => {collecting = null})
+  return collecting
+}
+
+// Resolve a path one step at a time. For streaming, require a live Drive
+// listing at every step, even for albums that exist in the offline index.
+async function inGallery(path, strict) {
+  for (let i=1; i<path.length; i++) {
+    const parent = path[i-1], child = path[i]
+    const known = parent === driveId ? folders : subalbums[parent] || []
+    if (!strict && known.some(f => f.id === child)) continue
+    const contains = data => (!strict || data.mode === 'api') &&
+      data.files.some(f => f.kind === 'folder' && f.id === child)
+    const cached = cache.get(parent)?.expires > Date.now()
+    if (!contains(await readFolder(parent)) && !(cached && contains(await readFolder(parent, true)))) return false
+  }
+  return true
+}
+
+async function galleryVideo(req, id, path) {
   const error = status => new Response(null, {status, headers: {'Cache-Control': 'no-store'}})
   if (!valid(id)) return error(400)
   if (req.headers.get('sec-fetch-site') === 'cross-site') return error(403)
@@ -119,7 +220,8 @@ async function poskoVideo(req, id) {
   if (!key) return error(503)
   const range = req.headers.get('range')
   if (range && !/^bytes=(?:\d{1,16}-\d{0,16}|-\d{1,16})$/.test(range)) return error(416)
-  const album = await readFolder(poskoId)
+  if (!await inGallery(path, true)) return error(404)
+  const album = await readFolder(path.at(-1))
   if (album.mode !== 'api' || !album.files.some(f => f.id === id && f.kind === 'video')) {
     return error(404)
   }
@@ -151,28 +253,16 @@ async function poskoVideo(req, id) {
 export async function GET(req) {
   const params = new URL(req.url).searchParams
   const path = (params.get("path") || driveId).split("/")
-  if (path[0] !== driveId || path.length > 8 || !path.every(valid)) return new Response(null, {status:400})
+  if (path[0] !== driveId || new Set(path).size !== path.length || !path.every(valid)) return new Response(null, {status:400})
   const headers = { "Cache-Control": "private, no-store" }
   try {
-    if (params.has('video')) return await poskoVideo(req, params.get('video'))
-    // A fixed, verified public subfolder. Do not enumerate the entire Drive on home visits.
+    if (params.has('video')) return await galleryVideo(req, params.get('video'), path)
     if (params.get("pilihan") === "1") {
-      const source = await readFolder(poskoId, params.get("refresh") === "1")
-      const pool = makePool(source.files, source.hashes)
-      return Response.json(pool, { headers })
+      const {sources, partial} = await sharedSources(params.get("refresh") === "1")
+      const pool = makePool(sources)
+      return Response.json({...pool, partial}, { headers })
     }
-    // Validate new subfolders against the parent. Separate Vercel instances may
-    // still have a parent list from before the new folder was created.
-    for (let i = 1; i < path.length; i++) {
-      const parent = path[i-1], child = path[i]
-      const known = parent === driveId ? folders : subalbums[parent] || []
-      if (known.some(f => f.id === child)) continue
-      const contains = data => data.files.some(f => f.kind === "folder" && f.id === child)
-      const cached = cache.get(parent)?.expires > Date.now()
-      if (!contains(await readFolder(parent)) && !(cached && contains(await readFolder(parent, true)))) {
-        return new Response(null, {status:404, headers})
-      }
-    }
+    if (!await inGallery(path, false)) return new Response(null, {status:404, headers})
     const data = await readFolder(path.at(-1), params.get("refresh") === "1")
     const {files, mode, partial} = data
     return Response.json({files, mode, partial}, { headers })
